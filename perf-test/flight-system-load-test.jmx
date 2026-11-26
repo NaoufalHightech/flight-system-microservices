@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <!-- Plan de test de charge pour Flight System -->
+  <!-- Cible : Gateway sur localhost:7777 -->
+  <!-- Objectif : Tester la résilience sous charge élevée du cluster Kafka 3 brokers -->
+  <hashTree>
+    <!-- ============================================ -->
+    <!-- Thread Group 1 : Réservations massives (POST) -->
+    <!-- ============================================ -->
+    <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Réservations massives" enabled="true">
+      <!-- Nombre d'utilisateurs virtuels pour simuler la charge -->
+      <elementProp name="ThreadGroup.main_controller" elementType="LoopController">
+        <!-- Boucle infinie pour un test de durée fixe -->
+        <boolProp name="LoopController.continue_forever">true</boolProp>
+      </elementProp>
+      <!-- Nombre total de threads (utilisateurs virtuels) -->
+      <stringProp name="ThreadGroup.num_threads">200</stringProp>
+      <!-- Temps de rampe : 200 utilisateurs sur 60 secondes (env. 3 req/s par utilisateur progressif) -->
+      <stringProp name="ThreadGroup.ramp_time">60</stringProp>
+      <!-- Durée du test en secondes (30 minutes pour observer la stabilité) -->
+      <stringProp name="ThreadGroup.duration">1800</stringProp>
+      <!-- Délai de shutdown en secondes (graceful stop) -->
+      <stringProp name="ThreadGroup.shutdown_delay">30</stringProp>
+      <!-- Utiliser le contrôleur de boucle -->
+      <boolProp name="ThreadGroup.same_user_on_next_iter">true</boolProp>
+    </ThreadGroup>
+    <hashTree>
+      <!-- ========================================== -->
+      <!-- Gestionnaire d'échantillon par défaut : None -->
+      <!-- ========================================== -->
+      <DefaultSamplerGuiclass testclass="DefaultSamplerGuiclass" testname="Default Sampler" enabled="true"/>
+      <hashTree/>
+
+      <!-- ============================================ -->
+      <!-- Variables pour la randomisation des données   -->
+      <!-- ============================================ -->
+      <JSR223Processor guiclass="TestBeanGUI" testclass="JSR223Processor" testname="Générer données aléatoires" enabled="true">
+        <!-- Langage de script : Groovy (performant pour JMeter) -->
+        <stringProp name="cacheKey">true</stringProp>
+        <!-- Script qui génère des userId et flightId aléatoires -->
+        <stringProp name="script">
+          // Génère un userId aléatoire entre 1 et 1000 pour simuler différents utilisateurs
+          vars.put("userId", String.valueOf(Math.random() * 1000 + 1));
+          // Génère un flightId aléatoire entre 1 et 50 pour simuler différents vols
+          vars.put("flightId", String.valueOf(Math.random() * 50 + 1));
+        </stringProp>
+        <stringProp name="scriptLanguage">groovy</stringProp>
+      </JSR223Processor>
+      <hashTree/>
+
+      <!-- ============================================ -->
+      <!-- Requête HTTP : Créer une réservation (POST)  -->
+      <!-- ============================================ -->
+      <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="POST /api/flights/bookings" enabled="true">
+        <!-- Domaine cible : Gateway sur localhost -->
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+          <!-- Corps de la requête JSON avec les variables aléatoires -->
+          <stringProp name="Argument.value">{"userId": "${userId}", "flightId": "${flightId}"}</stringProp>
+          <boolProp name="Argument.metadata">false</boolProp>
+        </elementProp>
+        <stringProp name="HTTPSampler.domain">localhost</stringProp>
+        <stringProp name="HTTPSampler.port">7777</stringProp>
+        <stringProp name="HTTPSampler.protocol">http</stringProp>
+        <stringProp name="HTTPSampler.path">/api/flights/bookings</stringProp>
+        <stringProp name="HTTPSampler.method">POST</stringProp>
+        <!-- En-tête Content-Type pour le JSON -->
+        <elementProp name="HTTPsampler.headers" elementType="Arguments">
+          <collectionProp name="Arguments.arguments">
+            <elementProp name="Content-Type" elementType="HTTPArgument">
+              <stringProp name="Argument.value">application/json</stringProp>
+              <boolProp name="Argument.metadata">false</boolProp>
+            </elementProp>
+          </collectionProp>
+        </elementProp>
+        <!-- Timeout de connexion en ms -->
+        <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
+        <!-- Timeout de réponse en ms -->
+        <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+        <!-- Follow redirects automatiquement -->
+        <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+      </HTTPSamplerProxy>
+      <hashTree>
+        <!-- ============================================ -->
+        <!-- Assertion : Vérifier le code HTTP 201 Created -->
+        <!-- ============================================ -->
+        <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assertion code 201" enabled="true">
+          <collectionProp name="Asserion.test_strings">
+            <stringProp name="49187">201</stringProp>
+          </collectionProp>
+          <stringProp name="Assertion.custom_message">Échec : code HTTP attendu 201</stringProp>
+          <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+          <boolProp name="Assertion.assume_success">false</boolProp>
+          <intProp name="Assertion.test_type">8</intProp>
+        </ResponseAssertion>
+        <hashTree/>
+      </hashTree>
+
+      <!-- ============================================ -->
+      <!-- Timer : Délai aléatoire entre les requêtes   -->
+      <!-- ============================================ -->
+      <UniformRandomTimer guiclass="UniformRandomTimerGui" testclass="UniformRandomTimer" testname="Délai aléatoire" enabled="true">
+        <!-- Délai minimum en ms (100ms) -->
+        <stringProp name="ConstantTimer.delay">100</stringProp>
+        <!-- Variation aléatoire en ms (±50ms) -->
+        <stringProp name="RandomTimer.range">50</stringProp>
+      </UniformRandomTimer>
+      <hashTree/>
+
+      <!-- ============================================ -->
+      <!-- Listener : Résumé en temps réel              -->
+      <!-- ============================================ -->
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Rapport résumé" enabled="true">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <!-- Sauvegarder les résultats dans un fichier CSV -->
+            <time>true</time>
+            <latency>true</latency>
+            <timestamp>true</timestamp>
+            <success>true</success>
+            <label>true</label>
+            <code>true</code>
+            <message>true</message>
+            <threadName>true</threadName>
+            <dataType>true</dataType>
+            <encoding>false</encoding>
+            <assertions>true</assertions>
+            <subresults>false</subresults>
+            <responseData>false</responseData>
+            <samplerData>false</samplerData>
+            <xml>false</xml>
+            <fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>true</bytes>
+            <sentBytes>true</sentBytes>
+            <url>true</url>
+            <threadCounts>true</threadCounts>
+            <idleTime>true</idleTime>
+            <connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename">perf-test/results/booking-load-test.csv</stringProp>
+      </ResultCollector>
+      <hashTree/>
+    </hashTree>
+
+    <!-- ============================================ -->
+    <!-- Thread Group 2 : Requêtes de lecture (GET)    -->
+    <!-- ============================================ -->
+    <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Lecture des réservations" enabled="true">
+      <elementProp name="ThreadGroup.main_controller" elementType="LoopController">
+        <boolProp name="LoopController.continue_forever">true</boolProp>
+      </elementProp>
+      <!-- 100 threads pour les lectures (moins que les écritures) -->
+      <stringProp name="ThreadGroup.num_threads">100</stringProp>
+      <stringProp name="ThreadGroup.ramp_time">30</stringProp>
+      <stringProp name="ThreadGroup.duration">1800</stringProp>
+      <stringProp name="ThreadGroup.shutdown_delay">30</stringProp>
+      <boolProp name="ThreadGroup.same_user_on_next_iter">true</boolProp>
+    </ThreadGroup>
+    <hashTree>
+      <DefaultSamplerGuiclass testclass="DefaultSamplerGuiclass" testname="Default Sampler" enabled="true"/>
+      <hashTree/>
+
+      <!-- ============================================ -->
+      <!-- Requête HTTP : Lire toutes les réservations  -->
+      <!-- ============================================ -->
+      <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /api/flights/bookings" enabled="true">
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+          <boolProp name="Arguments.arguments"/>
+        </elementProp>
+        <stringProp name="HTTPSampler.domain">localhost</stringProp>
+        <stringProp name="HTTPSampler.port">7777</stringProp>
+        <stringProp name="HTTPSampler.protocol">http</stringProp>
+        <stringProp name="HTTPSampler.path">/api/flights/bookings</stringProp>
+        <stringProp name="HTTPSampler.method">GET</stringProp>
+        <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
+        <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+        <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+      </HTTPSamplerProxy>
+      <hashTree>
+        <!-- Assertion : Vérifier le code HTTP 200 OK -->
+        <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assertion code 200" enabled="true">
+          <collectionProp name="Asserion.test_strings">
+            <stringProp name="49187">200</stringProp>
+          </collectionProp>
+          <stringProp name="Assertion.custom_message">Échec : code HTTP attendu 200</stringProp>
+          <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+          <boolProp name="Assertion.assume_success">false</boolProp>
+          <intProp name="Assertion.test_type">8</intProp>
+        </ResponseAssertion>
+        <hashTree/>
+      </hashTree>
+
+      <!-- Timer : Délai entre les requêtes GET -->
+      <UniformRandomTimer guiclass="UniformRandomTimerGui" testclass="UniformRandomTimer" testname="Délai aléatoire GET" enabled="true">
+        <stringProp name="ConstantTimer.delay">200</stringProp>
+        <stringProp name="RandomTimer.range">100</stringProp>
+      </UniformRandomTimer>
+      <hashTree/>
+
+      <!-- Listener : Résultats CSV pour les GET -->
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Rapport résumé GET" enabled="true">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time>
+            <latency>true</latency>
+            <timestamp>true</timestamp>
+            <success>true</success>
+            <label>true</label>
+            <code>true</code>
+            <message>true</message>
+            <threadName>true</threadName>
+            <dataType>true</dataType>
+            <encoding>false</encoding>
+            <assertions>true</assertions>
+            <subresults>false</subresults>
+            <responseData>false</responseData>
+            <samplerData>false</samplerData>
+            <xml>false</xml>
+            <fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>true</bytes>
+            <sentBytes>true</sentBytes>
+            <url>true</url>
+            <threadCounts>true</threadCounts>
+            <idleTime>true</idleTime>
+            <connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename">perf-test/results/get-load-test.csv</stringProp>
+      </ResultCollector>
+      <hashTree/>
+    </hashTree>
+
+    <!-- ============================================ -->
+    <!-- Thread Group 3 : Recherche de vols (GET)     -->
+    <!-- ============================================ -->
+    <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Recherche de vols" enabled="true">
+      <elementProp name="ThreadGroup.main_controller" elementType="LoopController">
+        <boolProp name="LoopController.continue_forever">true</boolProp>
+      </elementProp>
+      <!-- 150 threads pour les recherches -->
+      <stringProp name="ThreadGroup.num_threads">150</stringProp>
+      <stringProp name="ThreadGroup.ramp_time">45</stringProp>
+      <stringProp name="ThreadGroup.duration">1800</stringProp>
+      <stringProp name="ThreadGroup.shutdown_delay">30</stringProp>
+      <boolProp name="ThreadGroup.same_user_on_next_iter">true</boolProp>
+    </ThreadGroup>
+    <hashTree>
+      <DefaultSamplerGuiclass testclass="DefaultSamplerGuiclass" testname="Default Sampler" enabled="true"/>
+      <hashTree/>
+
+      <!-- Requête HTTP : Lire tous les vols -->
+      <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /api/flights/search" enabled="true">
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+          <boolProp name="Arguments.arguments"/>
+        </elementProp>
+        <stringProp name="HTTPSampler.domain">localhost</stringProp>
+        <stringProp name="HTTPSampler.port">7777</stringProp>
+        <stringProp name="HTTPSampler.protocol">http</stringProp>
+        <stringProp name="HTTPSampler.path">/api/flights/search</stringProp>
+        <stringProp name="HTTPSampler.method">GET</stringProp>
+        <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
+        <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+        <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+      </HTTPSamplerProxy>
+      <hashTree>
+        <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assertion code 200" enabled="true">
+          <collectionProp name="Asserion.test_strings">
+            <stringProp name="49187">200</stringProp>
+          </collectionProp>
+          <stringProp name="Assertion.custom_message">Échec : code HTTP attendu 200</stringProp>
+          <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+          <boolProp name="Assertion.assume_success">false</boolProp>
+          <intProp name="Assertion.test_type">8</intProp>
+        </ResponseAssertion>
+        <hashTree/>
+      </hashTree>
+
+      <UniformRandomTimer guiclass="UniformRandomTimerGui" testclass="UniformRandomTimer" testname="Délai aléatoire search" enabled="true">
+        <stringProp name="ConstantTimer.delay">150</stringProp>
+        <stringProp name="RandomTimer.range">75</stringProp>
+      </UniformRandomTimer>
+      <hashTree/>
+
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Rapport résumé search" enabled="true">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time>
+            <latency>true</latency>
+            <timestamp>true</timestamp>
+            <success>true</success>
+            <label>true</label>
+            <code>true</code>
+            <message>true</message>
+            <threadName>true</threadName>
+            <dataType>true</dataType>
+            <encoding>false</encoding>
+            <assertions>true</assertions>
+            <subresults>false</subresults>
+            <responseData>false</responseData>
+            <samplerData>false</samplerData>
+            <xml>false</xml>
+            <fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>true</bytes>
+            <sentBytes>true</sentBytes>
+            <url>true</url>
+            <threadCounts>true</threadCounts>
+            <idleTime>true</idleTime>
+            <connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename">perf-test/results/search-load-test.csv</stringProp>
+      </ResultCollector>
+      <hashTree/>
+    </hashTree>
+
+    <!-- ============================================ -->
+    <!-- Thread Group 4 : Stress test — Pic de charge -->
+    <!-- ============================================ -->
+    <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Stress test — Pic de charge" enabled="true">
+      <elementProp name="ThreadGroup.main_controller" elementType="LoopController">
+        <boolProp name="LoopController.continue_forever">true</boolProp>
+      </elementProp>
+      <!-- 500 threads pour le stress test (pic brutal) -->
+      <stringProp name="ThreadGroup.num_threads">500</stringProp>
+      <!-- Rampe très courte : 10 secondes pour simuler un pic -->
+      <stringProp name="ThreadGroup.ramp_time">10</stringProp>
+      <!-- Durée courte : 5 minutes de stress pur -->
+      <stringProp name="ThreadGroup.duration">300</stringProp>
+      <stringProp name="ThreadGroup.shutdown_delay">10</stringProp>
+      <boolProp name="ThreadGroup.same_user_on_next_iter">true</boolProp>
+    </ThreadGroup>
+    <hashTree>
+      <DefaultSamplerGuiclass testclass="DefaultSamplerGuiclass" testname="Default Sampler" enabled="true"/>
+      <hashTree/>
+
+      <JSR223Processor guiclass="TestBeanGUI" testclass="JSR223Processor" testname="Générer données stress" enabled="true">
+        <stringProp name="cacheKey">true</stringProp>
+        <stringProp name="script">
+          // Données aléatoires pour le stress test
+          vars.put("userId", String.valueOf(Math.random() * 1000 + 1));
+          vars.put("flightId", String.valueOf(Math.random() * 50 + 1));
+        </stringProp>
+        <stringProp name="scriptLanguage">groovy</stringProp>
+      </JSR223Processor>
+      <hashTree/>
+
+      <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="POST /api/flights/bookings (Stress)" enabled="true">
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+          <stringProp name="Argument.value">{"userId": "${userId}", "flightId": "${flightId}"}</stringProp>
+          <boolProp name="Argument.metadata">false</boolProp>
+        </elementProp>
+        <stringProp name="HTTPSampler.domain">localhost</stringProp>
+        <stringProp name="HTTPSampler.port">7777</stringProp>
+        <stringProp name="HTTPSampler.protocol">http</stringProp>
+        <stringProp name="HTTPSampler.path">/api/flights/bookings</stringProp>
+        <stringProp name="HTTPSampler.method">POST</stringProp>
+        <elementProp name="HTTPsampler.headers" elementType="Arguments">
+          <collectionProp name="Arguments.arguments">
+            <elementProp name="Content-Type" elementType="HTTPArgument">
+              <stringProp name="Argument.value">application/json</stringProp>
+              <boolProp name="Argument.metadata">false</boolProp>
+            </elementProp>
+          </collectionProp>
+        </elementProp>
+        <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
+        <stringProp name="HTTPSampler.response_timeout">15000</stringProp>
+        <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+      </HTTPSamplerProxy>
+      <hashTree>
+        <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assertion code 201 (Stress)" enabled="true">
+          <collectionProp name="Asserion.test_strings">
+            <stringProp name="49187">201</stringProp>
+          </collectionProp>
+          <stringProp name="Assertion.custom_message">Échec : code HTTP attendu 201</stringProp>
+          <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+          <boolProp name="Assertion.assume_success">false</boolProp>
+          <intProp name="Assertion.test_type">8</intProp>
+        </ResponseAssertion>
+        <hashTree/>
+      </hashTree>
+
+      <!-- Timer minimal pour le stress test (pas de délai) -->
+      <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Timer minimal" enabled="true">
+        <stringProp name="ConstantTimer.delay">0</stringProp>
+      </ConstantTimer>
+      <hashTree/>
+
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Rapport résumé stress" enabled="true">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time>
+            <latency>true</latency>
+            <timestamp>true</timestamp>
+            <success>true</success>
+            <label>true</label>
+            <code>true</code>
+            <message>true</message>
+            <threadName>true</threadName>
+            <dataType>true</dataType>
+            <encoding>false</encoding>
+            <assertions>true</assertions>
+            <subresults>false</subresults>
+            <responseData>false</responseData>
+            <samplerData>false</samplerData>
+            <xml>false</xml>
+            <fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>true</bytes>
+            <sentBytes>true</sentBytes>
+            <url>true</url>
+            <threadCounts>true</threadCounts>
+            <idleTime>true</idleTime>
+            <connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename">perf-test/results/stress-load-test.csv</stringProp>
+      </ResultCollector>
+      <hashTree/>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>
